@@ -1,0 +1,15 @@
+# 허용 목록 방식: 소스·문서·번역(원문 없는 것)만 올린다(ROM·빌드 결과물·원문 대사 금지)
+*
+!.gitignore
+!README.md
+!tools/
+!tools/*.py
+!docs/
+!docs/*.md
+!trans/
+!trans/gfx_spec.py
+!trans/glyph.json
+!trans/link.txt
+!trans/fdt/
+!trans/fdt/*.txt
+__pycache__/
