@@ -12,6 +12,8 @@ for f in JJ:
     if S:
         for A,m,k in tabs:
             b=R[k]-v[A]
+            for o in P.get(b,[]):
+                if U(d,o)!=U(old,o): bad+=1; print(f,'표 밑자리 주소가 움직임',hex(o))
             for i in range(m): pos.setdefault(b+v[A+i],set()).add(b+w[A+i])
         for x,os_ in P.items():
             for o in os_:

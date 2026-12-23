@@ -45,15 +45,40 @@ def page(lines,w,h,nxt,nxo):
     go=(0x30+len(codes)*2+15)&~15; gs=len(use)*128
     b=struct.pack('>12I',go+gs,w,h,nxt,nxo,0,0,len(codes),2,0x30,gs,go)+struct.pack('>%dH'%len(codes),*codes)
     return b.ljust(go,b'\0')+b''.join(glyph(c) for c in use),len(use)
+def refit(r,h,W,HL,I,T,S):
+    """묶음 폭 W 안에서 가장 적은 줄로, 그 줄 수를 지키는 가장 좁은 폭으로 다시 꺾음"""
+    best=None
+    for w in range(W,7,-2):
+        L,x=laydlg.layout(r[6],HL*2,I,T,S,maxw=w,ow=w,wide=True)
+        if L is None or len(L)>HL or x>W: continue
+        if best is None or len(L)<len(best[0]) or (len(L)==len(best[0]) and x<best[1]): best=(L,x)
+    return best
 def build(f,I,T,S):
     n=os.path.basename(f)[:-4]; d=bytearray(open(f,'rb').read()); src=bytes(d); cnt=0
-    B=[(o,h) for o,h,c,g in fdt.blocks(src)]
-    for (o,h),e in zip(B,[x[0] for x in B[1:]]+[len(src)]):
-        r=R[n,o//0x800]; L,w=laydlg.layout(r[6],h[2],I,T,S,ow=h[1])
-        if L is None: assert w==0,r; continue
-        w=max(8,(w+1)&~1); hh=max(h[2],len(L)*2)
-        b,k=page(L,w,hh,h[3],h[4]); assert len(b)<=e-o and k<=57,(r,len(b),e-o)
-        d[o:e]=b.ljust(e-o,b'\0'); cnt+=1
+    B=[(o,h) for o,h,c,g in fdt.blocks(src)]; end=[x[0] for x in B[1:]]+[len(src)]
+    G=[]; cur=[]                    # 이어지는 쪽 묶음: 창은 첫 쪽 크기로 열린 채 끝까지 간다(원본 5,770쪽 전부 폭·높이 같음)
+    for i,(o,h) in enumerate(B):
+        cur.append(i)
+        if not h[3]: G.append(cur); cur=[]
+        else: assert h[4]==B[i+1][0],(n,hex(o))
+    assert not cur
+    for g in G:
+        P={}
+        for i in g:
+            o,h=B[i]; r=R[n,o//0x800]; L,w=laydlg.layout(r[6],h[2],I,T,S,ow=h[1])
+            if L is None: assert w==0,r; continue
+            P[i]=(L,w)
+        if not P: continue
+        W=max(8,max((w+1)&~1 for _,w in P.values())); HH=max([B[g[0]][1][2]]+[len(L)*2 for L,_ in P.values()])
+        for i in g:
+            o,h=B[i]; e=end[i]
+            if i not in P: struct.pack_into('>2I',d,o+4,W,HH); continue
+            L=P[i][0]
+            if len(g)>1:
+                z=refit(R[n,o//0x800],h,W,HH//2,I,T,S)
+                if z and len(z[0])<len(L): L=z[0]
+            b,k=page(L,W,HH,h[3],h[4]); assert len(b)<=e-o and k<=57,(n,hex(o),len(b),e-o)
+            d[o:e]=b.ljust(e-o,b'\0'); cnt+=1
     os.makedirs('work/out',exist_ok=True); open(f'work/out/{n}.FDT','wb').write(d); return n,len(B),cnt
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8'); A=laydlg.load()

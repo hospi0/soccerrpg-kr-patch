@@ -24,8 +24,111 @@ def mask(text,fn,size,maxw,slant=0,track=0,gap=.32,spread=0):
     b=F.getbbox('한국'); im=im.crop((0,b[1],im.width,b[3])); h=(b[3]-b[1])/Z
     W=max(1,round(tw)); H=max(1,round(h)); return np.asarray(im.resize((W,H),Image.BOX if tw<=w else Image.BILINEAR),float)/255
 def lum(c): return c[...,0]*.3+c[...,1]*.59+c[...,2]*.11
+class N:
+    @staticmethod
+    def gaussian_filter(a,s,truncate=4):
+        s=(s,s) if np.isscalar(s) else s; a=np.asarray(a,float)
+        for ax in(0,1):
+            r=int(truncate*s[ax]+.5); k=np.exp(-.5*(np.arange(-r,r+1)/s[ax])**2); k/=k.sum()
+            a=np.apply_along_axis(lambda v:np.convolve(np.pad(v,r),k,'valid'),ax,a)
+        return a
+    @staticmethod
+    def binary_dilation(m,_,n=1):
+        for _ in range(n):
+            q=np.pad(m,1); m=np.lib.stride_tricks.sliding_window_view(q,(3,3)).any((2,3))
+        return m
+def plate(S,ids,P,thr,rows=None,grow=1,share=None,x=None,rng=None,agree=False):
+    """빈 판: 글자 자리 = 둘레 중앙값과 밝기가 thr 넘게 다른 점. 바탕이 같은 장끼리 겹쳐 채우고, 남은 곳은 둘레 색을 번지게 + 같은 줄 결"""
+    n,h,w=S.shape; L=lum(P)[S]; y0,y1=rows or (2,h-2); M=np.zeros(S.shape,bool)
+    for k in range(n):
+        l=L[k].copy(); l[S[k]==0]=np.nan; o=np.zeros((h,w)); m=np.zeros((h,w),bool)
+        for it in range(3):
+            q=np.where(m,np.nan,l); F=np.pad(q,((3,3),(12,12)),constant_values=np.nan); V=np.lib.stride_tricks.sliding_window_view(F,(7,25)).reshape(h,w,-1)
+            with np.errstate(all='ignore'): 
+                import warnings; warnings.simplefilter('ignore'); o=np.nanmedian(V,2)
+            m=(np.nan_to_num(np.abs(l-o))>thr) if rng is None else ~((l>=rng[0])&(l<=rng[1]))&(S[k]>0)
+        m=N.binary_dilation(m,np.ones((3,3)),grow); e=np.ones((h,w),bool); xa,xb=x or (2,w-2); e[y0:y1,xa:xb]=False; m[e]=False; M[k]=m
+    a=[(S[i]==S[j])[~M[i]&~M[j]].mean() for i in range(n) for j in range(i)]; sh=(np.median(a)>.7 if a else False) if share is None else share
+    R={}; base=np.full((h,w),-1)
+    if sh:
+        for y in range(h):
+            for x in range(w):
+                v=S[:,y,x][~M[:,y,x]]
+                if len(v): base[y,x]=np.bincount(v).argmax()
+                else:
+                    c=np.bincount(S[:,y,x],minlength=16)
+                    if c[0]>=.5*n or agree and c.max()>=max(2,.55*n) and L[:,y,x][S[:,y,x]==c.argmax()].max()<agree: base[y,x]=c.argmax()
+    rnd=np.random.RandomState(7)
+    for k,i in enumerate(ids):
+        o=base.copy() if sh else np.where(M[k],-1,S[k])
+        if sh: o[:y0]=S[k][:y0]; o[y1:]=S[k][y1:]
+        g=(o>0); bad=o<0; g2=g.copy(); g2[:y0]=False; g2[y1:]=False; g2[:,:xa]=False; g2[:,xb:]=False
+        if g2.sum()>40: g=g2
+        if bad.any():
+            C=np.where(g[...,None],P[np.maximum(o,0)],0); acc=np.zeros((h,w,3)); ww=np.zeros((h,w))
+            for sg,q in(((.8,1.5),1),((1.5,3),.05),((3,9),.001),((6,30),1e-6)):
+                wt=N.gaussian_filter(g.astype(float),sg,truncate=5)*q; ww+=wt
+                for c in range(3): acc[...,c]+=N.gaussian_filter(C[...,c]*g,sg,truncate=5)*q
+            sm=acc/np.maximum(ww,1e-12)[...,None]; loc=np.zeros_like(C); wt=N.gaussian_filter(g.astype(float),(1,2))
+            for c in range(3): loc[...,c]=N.gaussian_filter(C[...,c]*g,(1,2))/np.maximum(wt,1e-9)
+            res=(C-loc).mean(2); ys,xs=np.where(g&(wt>.7)); inn=(ys>=y0)&(ys<y1)&(xs>3)&(xs<w-4); ys,xs=ys[inn],xs[inn]
+            U=np.array(sorted(set(np.unique(o[g]).tolist())))
+            for y,x in zip(*np.where(bad)):
+                r=0
+                if len(ys): j=rnd.randint(len(ys)); r=res[ys[j],xs[j]]*.8
+                o[y,x]=U[((P[U]-(sm[y,x]+r))**2).sum(1).argmin()]
+        R[i]=o
+    return R
 def clean(b,ids,p,how,rows=None,thr=40):
     S=np.array([b.idx(i) for i in ids]); n=len(ids); P=np.array(b.pals[p],float)
+    if isinstance(how,tuple) and how[0]=='pl': return plate(S,ids,P,how[1],**{'rows':rows,**(how[2] if len(how)>2 else {})})
+    if isinstance(how,tuple) and how[0]=='edge':      # 세로로 거의 같은 판: 글자 위·아래 줄(모든 장의 최빈값) 사이를 이음
+        _,ta,tb,ba,bb_,xa,xb=how; R={}; h,w=S.shape[1:]; C=P[S[:,ta:bb_]]; LL=lum(C)
+        sd=LL.std(1); col=np.zeros((w,3)); ok=np.zeros(w,bool)          # 글자 없는 세로줄(위아래 밝기가 고른 줄)만 골라 가로로 이음
+        for x in range(w):
+            k=sd[:,x].argmin()
+            if sd[k,x]<how[7] if len(how)>7 else sd[k,x]<13: col[x]=np.median(C[k,:,x],0); ok[x]=True
+        for x in np.where(ok)[0]:
+            v=[q for q in range(max(0,x-4),min(w,x+5)) if ok[q]]; m=np.median([lum(col[q]) for q in v])
+            if abs(lum(col[x])-m)>30: ok[x]=False
+        X=np.where(ok)[0]
+        for c in range(3): col[:,c]=np.interp(np.arange(w),X,col[X,c])
+        for c in range(3): col[2:-2,c]=np.convolve(col[:,c],np.array([1,2,3,2,1.])/9,'valid')
+        t=b2=col
+        for k,i in enumerate(ids):
+            o=S[k].copy(); U=np.arange(1,16)
+            for y in range(ta,bb_):
+                z=min(1,max(0,(y-tb)/max(1,ba-tb)))
+                for x in range(xa,w-xb): o[y,x]=U[((P[U]-(t[x]*(1-z)+b2[x]*z))**2).sum(1).argmin()]
+            R[i]=o
+        return R
+    if isinstance(how,tuple) and how[0]=='lr':        # 왼쪽 끝 색 → 오른쪽 끝 색
+        R={}; ys,xs=np.where(S[0]>0); y0,y1,x0,x1=ys.min()+1,ys.max(),xs.min()+1,xs.max()
+        print('판',ids,y0,y1,x0,x1)
+        for k,i in enumerate(ids):
+            o=S[k].copy(); U=np.unique(o[o>0]); a=np.median(P[S[k][y0+1:y0+4,x0:x0+4]].reshape(-1,3),0); c=np.median(P[S[k][y0:y0+3,x1-8:x1]].reshape(-1,3),0)
+            for y in range(y0,y1):
+                for x in range(x0,x1):
+                    z=(x-x0)/(x1-x0); o[y,x]=U[((P[U]-(a*(1-z)+c*z)+((x*2+y*3)%4-1.5)*3)**2).sum(1).argmin()]
+            R[i]=o
+        return R
+    if isinstance(how,tuple) and how[0]=='alpha':     # 투명 섞인 판: 글자 번호를 빼고 겹침, 남은 곳은 이웃 다수결
+        T=np.isin(S,list(how[1])); h,w=S.shape[1:]; out=np.full((h,w),-1)
+        for y in range(h):
+            for x in range(w):
+                v=S[:,y,x][~T[:,y,x]]
+                if (v==0).any(): out[y,x]=0
+                elif len(v): out[y,x]=np.bincount(v).argmax()
+        for it in range(40):
+            bad=np.argwhere(out<0)
+            if not len(bad): break
+            N2=out.copy()
+            for y,x in bad:
+                v=out[max(0,y-1):y+2,max(0,x-2):x+3].ravel(); v=v[v>=0]
+                if len(v)>=4: N2[y,x]=0 if (v==0).sum()*2>len(v) else np.bincount(v[v>0]).argmax()
+            out=N2
+        out[out<0]=0
+        return {i:out for i in ids}
     if how=='mode':
         out=np.zeros(S.shape[1:],int)
         for y in range(S.shape[1]):

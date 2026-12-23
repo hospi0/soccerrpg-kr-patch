@@ -79,7 +79,9 @@ def build(f):
     for A,m,k in tabs:
         b=R[k]-v[A]
         for i in range(m): ref.setdefault(b+v[A+i],[]).append(('t',A+i,b))
+    base={R[k]-v[A] for A,m,k in tabs}; pin=set()
     for x,os_ in P.items():
+        if x in base: pin.add(x)
         for o in os_:
             if g[:2]=='05' and U(D5,o)+DELTA!=U(D5S,o): continue   # 우연히 주소처럼 보이는 값
             assert U(d,o)==AD+x*2; ref.setdefault(x,[]).append(('p',o,0))
@@ -130,18 +132,34 @@ def build(f):
             else: free.append([lo,hi])
     old=sum(b-a for a,b in free); done={}
     for a,b in free: put(a,[0xffff]*(b-a))
+    # 표 밑자리(=첫 글 자리)와, 참조 없는 글이 뒤따르는 글은 원래 자리에 못박는다
+    for r in runs:
+        for x,y in zip(r,r[1:]):
+            if g!='0F' and x[0] in ref and y[0] not in ref and y[2] is not None: pin.add(x[0])
+    PN=[u for u in units if u[1] in pin]; units=[u for u in units if u[1] not in pin]; ps=sorted(u[1] for u in PN)
+    for mn,lo,w in sorted(PN,key=lambda u:u[1]):
+        s=next(s for s in free if s[0]<=lo<s[1]); lim=min([p for p in ps if p>lo]+[s[1]])
+        if lo+len(w)>lim: rep.append((f,'못박은 글 넘침 %x'%(lo*2),lim-lo,len(w))); continue
+        put(lo,list(w)); i=free.index(s); free[i:i+1]=[x for x in([s[0],lo],[lo+len(w),s[1]]) if x[1]>x[0]]
     # 같은 글은 한 벌만, 나머지는 큰 것부터 가장 알맞은 틈에
     need={}
     for mn,lo,w in units: need.setdefault(tuple(w),[]).append((mn,lo))
     tot=sum(map(len,need))
-    left=[]
-    for w,L in sorted(need.items(),key=lambda x:(-max(m for m,_ in x[1]),-len(x[0]))):
-        mn=max(m for m,_ in L); c=[s for s in free if s[1]-max(s[0],mn)>=len(w)]
-        if not c: left.append((L[0][1],w)); continue
-        s=min(c,key=lambda s:s[1]-s[0]); 
-        if s[0]<mn: free.append([s[0],mn]); s[0]=mn
-        for _,lo in L: setref(lo,s[0])
-        put(s[0],list(w)); s[0]+=len(w)
+    first=[]                      # 자리가 없던 글은 맨 앞 차례로 올려 다시 배치
+    for attempt in range(40):
+        fr=[list(x) for x in free]; plan=[]; left=[]
+        for w,L in sorted(need.items(),key=lambda x:(x[0] not in first,-max(m for m,_ in x[1]),-len(x[0]))):
+            mn=max(m for m,_ in L); c=[s for s in fr if s[1]-max(s[0],mn)>=len(w)]
+            if not c: left.append((L[0][1],w)); continue
+            s=min(c,key=lambda s:s[1]-s[0])
+            if s[0]<mn: fr.append([s[0],mn]); s[0]=mn
+            plan.append((w,L,s[0])); s[0]+=len(w)
+        if not left: break
+        first+=[w for _,w in left if w not in first]
+    free=fr
+    for w,L,at in plan:
+        for _,lo in L: setref(lo,at)
+        put(at,list(w))
     print(f,'자리',old,'필요',tot,'남음',sum(b-a for a,b in free))
     for lo,w in left: rep.append((f,'갈 곳 없음 %x'%(lo*2),0,len(w)))
     if g[:2]=='05':

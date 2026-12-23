@@ -43,7 +43,7 @@ def compose(src,I,T,S):
     if op and not t.startswith('「'): t='「'+t
     if cl and not t.endswith('」'): t+='」'
     return (lines,t),False
-def layout(src,h,I,T,S,maxw=36,ow=30):
+def layout(src,h,I,T,S,maxw=36,ow=30,wide=False):
     """h=원본 머리 높이(8점). 돌려줌 (줄 목록, 폭(8점))"""
     if not src.strip('　\n'): return None,0
     r,ch=compose(src,I,T,S)
@@ -51,8 +51,9 @@ def layout(src,h,I,T,S,maxw=36,ow=30):
     head,t=r; t=squeeze(t,'\x01'); t=re.sub('」[\x01 ]?(?=「)','」\x02',t)
     q0=t[0] in '「『' ; body=t[1:] if q0 else t
     nl=min(h//2,len(src.rstrip('\u3000\n').split('\n')))
-    for L,mw in [(k,ow) for k in range(nl,h//2+1)]+[(k,maxw) for k in range(nl,h//2+1)]+[(max(3,h//2),maxw),(4,maxw),(4,38)]:
-        for W in range(6,mw+1,2):
+    if wide: nl=1; body=body.replace('\n',' ')
+    for L,mw in [(h//2,ow)] if wide else [(k,ow) for k in range(nl,h//2+1)]+[(k,maxw) for k in range(nl,h//2+1)]+[(max(3,h//2),maxw),(4,maxw),(4,38)]:
+        for W in ([mw] if wide else range(6,mw+1,2)):
             z=wrap(body,W-2)
             if z and len(z)+len(head)<=L:
                 out=head[:]
