@@ -82,6 +82,21 @@ def plate(S,ids,P,thr,rows=None,grow=1,share=None,x=None,rng=None,agree=False):
 def clean(b,ids,p,how,rows=None,thr=40):
     S=np.array([b.idx(i) for i in ids]); n=len(ids); P=np.array(b.pals[p],float)
     if isinstance(how,tuple) and how[0]=='pl': return plate(S,ids,P,how[1],**{'rows':rows,**(how[2] if len(how)>2 else {})})
+    if isinstance(how,tuple) and how[0]=='grain':
+        # ('grain',바탕 색 번호들,{rows,x,keep}): 묶음 모두의 바탕점만으로 색 흐름(가로 2차·세로 1차)+잡티를 맞춰 네모 안을 새로 그림. keep=그대로 둘 번호. 네모를 안 주면 테두리 1줄도 고르게
+        o=how[2] if len(how)>2 else {}; h,w=S.shape[1:]; y0,y1=o.get('rows',(1,h-1)); x0,x1=o.get('x',(1,w-1)); Y,X=np.mgrid[0:h,0:w]; F=np.stack([np.ones((h,w)),X/w,(X/w)**2,Y/h],2)
+        m=np.isin(S,how[1]); m[:,:y0]=m[:,y1:]=False; m[:,:,:x0]=m[:,:,x1:]=False; G_=np.broadcast_to(F,(n,)+F.shape)[m]; C=P[S[m]]; c,*_=np.linalg.lstsq(G_,C,rcond=None); e=C-G_@c; U=np.unique(S[m]); r=np.random.RandomState(11); R={}
+        N_=e[r.randint(len(e),size=(h,w))]*.7
+        for k,i in enumerate(ids):
+            a=S[k].copy()
+            for y in range(y0,y1):
+                for x in range(x0,x1):
+                    if a[y,x] not in o.get('keep',(0,)): a[y,x]=U[((P[U]-(F[y,x]@c+N_[y,x]))**2).sum(1).argmin()]
+            if not o:
+                for q in (0,h-1): a[q,1:-1]=np.bincount(S[:,q,1:-1].ravel()).argmax()
+                for q in (0,w-1): a[1:-1,q]=np.bincount(S[:,1:-1,q].ravel()).argmax()
+            R[i]=a
+        return R
     if isinstance(how,tuple) and how[0]=='edge':      # 세로로 거의 같은 판: 글자 위·아래 줄(모든 장의 최빈값) 사이를 이음
         _,ta,tb,ba,bb_,xa,xb=how; R={}; h,w=S.shape[1:]; C=P[S[:,ta:bb_]]; LL=lum(C)
         sd=LL.std(1); col=np.zeros((w,3)); ok=np.zeros(w,bool)          # 글자 없는 세로줄(위아래 밝기가 고른 줄)만 골라 가로로 이음

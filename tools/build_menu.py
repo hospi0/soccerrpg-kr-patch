@@ -173,6 +173,9 @@ def build(f):
         c=[0x644d,0x900b,0x3400,0x8d08,0xe000,0x9308,0x633d,0x3430,0x8d03,0xd303,0x3430,0x8b01,0x000b,0x0009,0,0]
         body=struct.pack('>21H',*asm_isvis()); d[0x1c448:0x1c448+42]=body
         assert d[0x1c8ea:0x1c8ee]==bytes.fromhex('31cc6c1f'); d[0x1c8ea:0x1c8ee]=bytes.fromhex('41213c1c')
+        # 초록 설명 창(0x06081380)도 빈칸은 반 칸만 나아감: 0x214f0~0x21513 18명령 자리에 다시 씀
+        assert d[0x214f0:0x214f4]==bytes.fromhex('62e3319c') and d[0x2150e:0x21514]==bytes.fromhex('319c22111ec6')
+        d[0x214f0:0x21514]=struct.pack('>18H',*asm_help())
     return d,rep
 def asm_isvis():
     """R4=코드 → R0: 0=안 그림(SP·FFFD·8000), -1=그림. 자리 0x0607C448(4 배수), 42바이트"""
@@ -185,7 +188,7 @@ def asm_isvis():
             0x633d,        # c extu.w r3,r3
             0x3430,        # e cmp/eq r3,r4
             0x8903,        # 10 bt 0x1a
-            0xd305,        # 12 mov.l @(0x28),r3 = FFFD  ((12+4)&~3=14 → +5*4=0x28)
+            0xd306,        # 12 mov.l @(0x2c),r3 = 0000FFFD(원래 상수)  ((12+4)&~3=14 → +6*4=0x2c)
             0x3430,        # 14 cmp/eq r3,r4
             0x8900,        # 16 bt 0x1a
             0xe0ff,        # 18 mov #-1,r0
@@ -193,7 +196,15 @@ def asm_isvis():
             0x0009,0x0009,0x0009,0x0009,   # 1c 1e 20 22
             SP,            # 24
             0x8000,        # 26
-            0x0000]        # 28 (2a = FFFD)
+            0x0000]        # 28 (2a = 8000, 2c = 0000FFFD 원래 상수)
+def asm_help():
+    """R8=글 자리, R14+0/4/8/12=왼·오·오·왼 x, R12=글자 수. SP=1000=125*8 이면 8, 아니면 16 나아감"""
+    assert SP==1000
+    return [0x6285,0xe17d,0x4108,0x4100,   # mov.w @r8+,r2 · mov #125,r1 · shll2 r1 · shll r1
+            0x3210,0xe310,0x8b00,0xe308,   # cmp/eq r1,r2 · mov #16,r3 · bf +1 · mov #8,r3
+            0x85e0,0x303c,0x81e0,0x81e6,   # x왼 → @0,@12
+            0x85e2,0x303c,0x81e2,0x81e4,   # x오 → @4,@8
+            0x7c01,0x1ec6]                 # 글자 수+1
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8'); os.makedirs('work/new',exist_ok=True); n=0
     for f in JJ:

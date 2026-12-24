@@ -53,21 +53,21 @@ def pic(a,P):
     im=Image.new('RGB',(a.shape[1],a.shape[0])); im.putdata([tuple(int(q) for q in P[v]) if v else (255,0,255) for v in a.ravel()]); return im
 def cv(b,i,p=None): return Cv(b.idx(i),RAMP if p=='g' else b.pals[b.guess(i) if p is None else p])
 def small():
-    b=Bank('top'); c=cv(b,1); q=(1,2,154,15)
-    for bx,t in(((25,2,56,15),'년째'),((72,2,86,15),'월'),((104,2,136,15),'주째')):
+    b=Bank('top'); c=cv(b,1); q=(1,1,154,16)
+    for bx,t in(((25,1,56,16),'년째'),((72,1,87,16),'월'),((104,1,137,16),'주째')):
         c.plane(bx,5,only=q); c.text(bx,t,13,(205,222,238),sh=((1,1),),shc=(10,20,45),fn='serif',al='l')
     add(b,1,c)
     b=Bank('sk')
     for i in range(40,52):
-        c=cv(b,i); bx=(31 if i>=49 else 30,18,46,35); c.plane(bx,4,lo=95); c.text(bx,'월',14.5,(80,68,20),sh=((1,1),),shc=(225,222,160),fn='serif'); add(b,i,c)
+        c=cv(b,i); bx=(31 if i>=49 else 30,18,46,35); c.plane(bx,4,lo=95); c.text((bx[0]-1,18,47,35),'월',15,(66,54,10),fn='serifb'); add(b,i,c)
     b=Bank('kekb')
     for i,bx in((47,(26,3,84,14)),(48,(21,3,53,14)),(49,(35,3,90,14)),(51,(34,3,65,14)),(52,(30,3,60,14))):
         c=cv(b,i); x=c.a[bx[1]:bx[3],bx[0]:bx[2]]; c.fill(bx,np.bincount(x.ravel()).argmax()); c.text(bx,'그 룹' if bx[2]-bx[0]>40 else '그룹',12,(235,235,235),fn='serifb',track=1); add(b,i,c)
     c=cv(b,50)
     for bx,t in(((24,2,68,14),'예 선'),((106,2,152,14),'결 승')): 
-        S=c.a.copy()
-        for y in range(bx[1],bx[3]):
-            for x in range(bx[0],bx[2]): c.a[y,x]=S[y,(12+(x*5+y*3)%10) if bx[0]<80 else (94+(x*5+y*3)%10)]
+        S=c.a.copy(); rr=np.random.RandomState(5)
+        for y in range(1,15):
+            for x in range(bx[0]-3,bx[2]+4): c.a[y,x]=S[y,(12 if bx[0]<80 else 102)+rr.randint(9 if bx[0]<80 else 7)]
         c.text(bx,t,13,(245,245,245),sh=((1,1),),shc=(20,20,20),fn='serifb')
     add(b,50,c)
     b=Bank('nw3'); c=cv(b,20,0)
@@ -82,7 +82,7 @@ def small():
     b=Bank('rank'); c=cv(b,141,'g')
     for (x0,x1),t in(((1,23),'순위'),((25,118),'국 가 명'),((121,199),'감 독 명'),((233,262),'변동')):
         for x in range(x0,x1):
-            c.a[2:14,x]=c.a[14,x]
+            c.a[1:14,x]=c.a[14,x]
         c.text((x0,1,x1,15),t,12,(255,255,255),out=(17,17,17),fn='sansb',gap=1.2 if len(t)>3 else .3)
     add(b,141,c)
 def paper():
